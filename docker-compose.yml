@@ -1,0 +1,205 @@
+# PayFlow — ambiente local completo.
+#   cp .env.example .env      (ajuste as senhas)
+#   docker compose up --build
+# Aplicação: http://localhost:3000 · RabbitMQ: http://localhost:15672
+#
+# Portas 8081–8085 dos serviços são publicadas só em 127.0.0.1, para usar o Swagger localmente.
+# Em produção, apenas o frontend (gateway) seria exposto.
+
+x-backend-env: &backend-env
+  DB_USERNAME: ${POSTGRES_USER:-payflow}
+  DB_PASSWORD: ${POSTGRES_PASSWORD:-payflow}
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: 5672
+  RABBITMQ_USERNAME: ${RABBITMQ_USER:-payflow}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-payflow}
+  JWT_JWK_SET_URI: http://auth-service:8081/.well-known/jwks.json
+  TZ: UTC
+
+x-backend: &backend
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+
+x-healthcheck: &app-healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 12
+  start_period: 40s
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-payflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-payflow}
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Cria um banco por microsserviço (database per service) na primeira inicialização.
+      - ./infra/docker/postgres/init-databases.sql:/docker-entrypoint-initdb.d/01-init-databases.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-payflow} -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-payflow}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-payflow}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  auth-service:
+    <<: *backend
+    build:
+      context: ./backend
+      args:
+        SERVICE: auth-service
+    image: payflow/auth-service:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+      DB_URL: jdbc:postgresql://postgres:5432/auth_db
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      # Chave RSA do JWT persistida em volume: reiniciar o contêiner não invalida as sessões.
+      JWT_KEY_FILE: /app/data/jwt-key.json
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@payflow.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin@12345}
+      ADMIN_NAME: ${ADMIN_NAME:-Administrador}
+      # false porque localmente o acesso é por http://. Em produção (HTTPS) deve ser true.
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+    volumes:
+      - auth-keys:/app/data
+    ports:
+      - "127.0.0.1:8081:8081"
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "wget", "-qO-", "http://localhost:8081/actuator/health"]
+
+  account-service:
+    <<: *backend
+    build:
+      context: ./backend
+      args:
+        SERVICE: account-service
+    image: payflow/account-service:local
+    environment:
+      <<: *backend-env
+      DB_URL: jdbc:postgresql://postgres:5432/account_db
+    ports:
+      - "127.0.0.1:8082:8082"
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "wget", "-qO-", "http://localhost:8082/actuator/health"]
+
+  payment-service:
+    <<: *backend
+    build:
+      context: ./backend
+      args:
+        SERVICE: payment-service
+    image: payflow/payment-service:local
+    environment:
+      <<: *backend-env
+      DB_URL: jdbc:postgresql://postgres:5432/payment_db
+      ACCOUNT_SERVICE_URL: http://account-service:8082
+    ports:
+      - "127.0.0.1:8083:8083"
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "wget", "-qO-", "http://localhost:8083/actuator/health"]
+
+  transaction-service:
+    <<: *backend
+    build:
+      context: ./backend
+      args:
+        SERVICE: transaction-service
+    image: payflow/transaction-service:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+      DB_URL: jdbc:postgresql://postgres:5432/transaction_db
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    ports:
+      - "127.0.0.1:8084:8084"
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "wget", "-qO-", "http://localhost:8084/actuator/health"]
+
+  notification-service:
+    <<: *backend
+    build:
+      context: ./backend
+      args:
+        SERVICE: notification-service
+    image: payflow/notification-service:local
+    environment:
+      <<: *backend-env
+      DB_URL: jdbc:postgresql://postgres:5432/notification_db
+    ports:
+      - "127.0.0.1:8085:8085"
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "wget", "-qO-", "http://localhost:8085/actuator/health"]
+
+  frontend:
+    build:
+      context: ./frontend
+    image: payflow/frontend:local
+    restart: unless-stopped
+    depends_on:
+      - auth-service
+      - account-service
+      - payment-service
+      - transaction-service
+      - notification-service
+    ports:
+      - "3000:80"
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
+  auth-keys:

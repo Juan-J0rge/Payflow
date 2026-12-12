@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.payflow</groupId>
+        <artifactId>payflow-backend</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <!--
+        Biblioteca compartilhada (NÃO é um serviço, não tem main nem banco próprio).
+        Contém apenas o que precisa ser idêntico entre serviços:
+          - contratos de eventos (o "schema" das mensagens do RabbitMQ);
+          - topologia do RabbitMQ (exchanges, filas, DLQs);
+          - padrão Transactional Outbox;
+          - tratamento de erros (Problem Details) e leitura do JWT.
+        Regra: nenhuma regra de negócio de um domínio entra aqui.
+    -->
+    <artifactId>payflow-common</artifactId>
+    <name>PayFlow Common</name>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+        </dependency>
+        <!-- Opcional: só os serviços que usam mensageria trazem o RabbitMQ para o classpath -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-amqp</artifactId>
+            <optional>true</optional>
+        </dependency>
+    </dependencies>
+</project>

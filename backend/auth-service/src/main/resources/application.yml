@@ -1,0 +1,59 @@
+# Valores padrão para rodar localmente (fora do Docker).
+# No docker-compose, tudo que está em ${VAR:padrão} é sobrescrito por variáveis de ambiente.
+server:
+  port: ${SERVER_PORT:8081}
+  shutdown: graceful
+
+spring:
+  application:
+    name: auth-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/auth_db}
+    username: ${DB_USERNAME:payflow}
+    password: ${DB_PASSWORD:payflow}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+  mvc:
+    problemdetails:
+      enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+payflow:
+  auth:
+    issuer: payflow-auth-service
+    access-token-ttl: 15m
+    refresh-token-ttl: 7d
+    # Arquivo com o par de chaves RSA (JWK). No Docker fica em um volume para sobreviver a reinícios.
+    key-file: ${JWT_KEY_FILE:./data/jwt-key.json}
+    # Em produção (HTTPS) deve ser true.
+    cookie-secure: ${AUTH_COOKIE_SECURE:false}
+    max-login-attempts: 5
+    login-block-duration: 15m
+    admin:
+      email: ${ADMIN_EMAIL:admin@payflow.local}
+      password: ${ADMIN_PASSWORD:Admin@12345}
+      name: ${ADMIN_NAME:Administrador PayFlow}
