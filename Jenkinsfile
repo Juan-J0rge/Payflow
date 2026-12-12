@@ -26,6 +26,7 @@ pipeline {
     environment {
         SERVICES = 'auth-service account-service payment-service transaction-service notification-service'
         IMAGE_TAG = "${env.GIT_COMMIT ? env.GIT_COMMIT.take(8) : env.BUILD_NUMBER}"
+        DOCKER_BUILDKIT = '1'
     }
 
     stages {
